@@ -6,6 +6,9 @@ NSString * const ATPrefEngine           = @"engine";
 NSString * const ATPrefTargetLanguage   = @"targetLanguage";
 NSString * const ATPrefShowOriginal     = @"showOriginal";
 NSString * const ATPrefMenuTitle        = @"menuTitle";
+NSString * const ATPrefFloatingBall     = @"floatingBallVisible";
+NSString * const ATPrefBallX            = @"floatingBallX";
+NSString * const ATPrefBallY            = @"floatingBallY";
 NSString * const ATPrefGoogleBaseURL    = @"googleBaseURL";
 NSString * const ATPrefDeepLKey         = @"deeplKey";
 NSString * const ATPrefDeepLPro         = @"deeplPro";
@@ -157,6 +160,7 @@ NSString *ATLanguageCodeForEngine(NSString *internalCode, NSString *engine) {
     if ([v isKindOfClass:[NSString class]]) return [v boolValue];
     if ([key isEqualToString:ATPrefEnabled]) return YES;      // 默认开启
     if ([key isEqualToString:ATPrefShowOriginal]) return YES; // 默认显示原文
+    if ([key isEqualToString:ATPrefFloatingBall]) return YES; // 默认显示悬浮球
     return NO;
 }
 
@@ -170,6 +174,7 @@ NSString *ATLanguageCodeForEngine(NSString *internalCode, NSString *engine) {
 
 + (NSArray<NSString *> *)configKeys {
     return @[ATPrefEnabled, ATPrefEngine, ATPrefTargetLanguage, ATPrefShowOriginal, ATPrefMenuTitle,
+             ATPrefFloatingBall, ATPrefBallX, ATPrefBallY,
              ATPrefGoogleBaseURL, ATPrefDeepLKey, ATPrefDeepLPro,
              ATPrefYoudaoAppKey, ATPrefYoudaoSecret,
              ATPrefBaiduAppID, ATPrefBaiduSecret,

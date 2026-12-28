@@ -1,7 +1,7 @@
 #import "ATResultViewController.h"
 #import "ATCommon.h"
 #import "ATTranslator.h"
-#import "ATSettingsViewController.h"
+#import "ATFloatingPanel.h"
 #import <objc/runtime.h>
 
 static ATResultViewController *sCurrentResultVC = nil;
@@ -113,7 +113,7 @@ static ATResultViewController *sCurrentResultVC = nil;
 
     // 顶部标题栏
     UILabel *title = [[UILabel alloc] init];
-    title.text = @"AnyTranslate";
+    title.text = @"☀ 太阳汉化";
     title.font = [UIFont boldSystemFontOfSize:15];
     title.textColor = [UIColor labelColor];
     title.translatesAutoresizingMaskIntoConstraints = NO;
@@ -346,7 +346,7 @@ static ATResultViewController *sCurrentResultVC = nil;
 
 - (void)settingsTapped {
     [self dismissAnimated:NO];
-    [ATSettingsViewController presentSettings];
+    [ATFloatingPanel showPanel];
 }
 
 - (void)performTranslate {

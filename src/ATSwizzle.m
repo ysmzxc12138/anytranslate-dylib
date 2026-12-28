@@ -3,6 +3,7 @@
 #import "ATTextExtractor.h"
 #import "ATResultViewController.h"
 #import "ATSettingsViewController.h"
+#import "ATFloatingPanel.h"
 #import <objc/runtime.h>
 #import <WebKit/WKWebView.h>
 
@@ -54,7 +55,7 @@ static BOOL ATIsTextResponder(UIResponder *responder) {
             }
         }
         [merged addObject:ATBuildMenuItem([ATPrefs menuTitle], tAction)];
-        [merged addObject:ATBuildMenuItem(@"翻译设置", sAction)];
+        [merged addObject:ATBuildMenuItem(@"太阳汉化设置", sAction)];
         [self at_setMenuItems:merged];
     } else {
         [self at_setMenuItems:items];
@@ -93,7 +94,7 @@ static BOOL ATIsTextResponder(UIResponder *responder) {
 }
 
 - (void)at_openTranslateSettings:(id)sender {
-    [ATSettingsViewController presentSettings];
+    [ATFloatingPanel showPanel];
 }
 
 @end
@@ -123,11 +124,11 @@ static BOOL ATIsTextResponder(UIResponder *responder) {
             }
         }];
     }];
-    UIAction *settingsAction = [UIAction actionWithTitle:@"翻译设置"
+    UIAction *settingsAction = [UIAction actionWithTitle:@"太阳汉化设置"
                                                    image:nil
                                               identifier:@"com.anytranslate.settings"
                                                  handler:^(__kindof UIAction * _Nonnull action) {
-        [ATSettingsViewController presentSettings];
+        [ATFloatingPanel showPanel];
     }];
 
     NSMutableArray *children = [NSMutableArray arrayWithArray:menu.children ?: @[]];
@@ -188,10 +189,11 @@ static void ATSwizzleEditMenu(Class cls) {
         if ([ATPrefs enabled]) {
             NSMutableArray *items = [NSMutableArray arrayWithArray:menu.menuItems ?: @[]];
             [items addObject:ATBuildMenuItem([ATPrefs menuTitle], ATTranslateAction())];
-            [items addObject:ATBuildMenuItem(@"翻译设置", ATSettingsAction())];
+            [items addObject:ATBuildMenuItem(@"太阳汉化设置", ATSettingsAction())];
             menu.menuItems = items;
         }
-        NSLog(@"[AnyTranslate] injected for iOS 17+, engine = %@", ATDisplayNameForEngine([ATPrefs engine]));
+        [ATFloatingPanel install];
+        NSLog(@"[太阳汉化] injected for iOS 17+, engine = %@", ATDisplayNameForEngine([ATPrefs engine]));
     });
 }
 

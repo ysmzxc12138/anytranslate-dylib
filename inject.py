@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-把 libAnyTranslate.dylib 注入 IPA 并（可选）用你的证书重签名。
+把 太阳汉化.dylib 注入 IPA 并（可选）用你的证书重签名。
 仅用于你拥有或已获得授权的 App IPA。
 
 依赖: pip3 install lief
 用法:
-  python3 inject.py --ipa input.ipa --dylib libAnyTranslate.dylib --out injected.ipa
-  python3 inject.py --ipa input.ipa --dylib libAnyTranslate.dylib --out signed.ipa \
+  python3 inject.py --ipa input.ipa --dylib 太阳汉化.dylib --out injected.ipa
+  python3 inject.py --ipa input.ipa --dylib 太阳汉化.dylib --out signed.ipa \
       --sign "iPhone Developer: Your Name (TEAMID)"
 """
 
@@ -21,9 +21,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-LOAD_PATH = "@executable_path/Frameworks/libAnyTranslate.dylib"
 RPATH = "@executable_path/Frameworks"
-DYLIB_NAME = "libAnyTranslate.dylib"
 
 
 def add_to_zip(zf: zipfile.ZipFile, src: Path, arcname: str):
@@ -46,7 +44,7 @@ def codesign(path: Path, identity: str, entitlements: Path | None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ipa", required=True, help="输入 IPA 路径")
-    ap.add_argument("--dylib", required=True, help="编译好的 libAnyTranslate.dylib")
+    ap.add_argument("--dylib", required=True, help="编译好的 太阳汉化.dylib")
     ap.add_argument("--out", required=True, help="输出 IPA 路径")
     ap.add_argument("--sign", default="", help="签名证书 Common Name，留空则仅注入不签名")
     args = ap.parse_args()
@@ -61,6 +59,9 @@ def main():
     out = Path(args.out).resolve()
     if not ipa.is_file() or not dylib.is_file():
         sys.exit("输入 IPA 或 dylib 不存在")
+
+    dylib_name = dylib.name
+    load_path = f"@executable_path/Frameworks/{dylib_name}"
 
     with tempfile.TemporaryDirectory(prefix="at_inject_") as td:
         work = Path(td)
@@ -98,7 +99,7 @@ def main():
             if isinstance(cmd, lief.MachO.EncryptionInfo64) and getattr(cmd, "cryptid", 0) > 0:
                 sys.exit("目标 App 仍被 FairPlay 加密，需先获取已解密的 IPA 才能注入")
 
-        has_load = any(isinstance(c, lief.MachO.LoadDylib) and LOAD_PATH in c.name
+        has_load = any(isinstance(c, lief.MachO.LoadDylib) and load_path in c.name
                        for c in binary.commands)
         has_rpath = any(isinstance(c, lief.MachO.RPath) and RPATH in c.path
                         for c in binary.commands)
@@ -110,9 +111,9 @@ def main():
                 binary.append_command(lief.MachO.RPath(RPATH), offset=0)
         if not has_load:
             if hasattr(binary, "add_library"):
-                binary.add_library(LOAD_PATH)
+                binary.add_library(load_path)
             else:
-                binary.add_load_dylib(LOAD_PATH)
+                binary.add_load_dylib(load_path)
         binary.write(str(exe))
 
         # 保留原 entitlements，重签时必须带上
@@ -126,7 +127,7 @@ def main():
 
         frameworks = app / "Frameworks"
         frameworks.mkdir(exist_ok=True)
-        dest = frameworks / DYLIB_NAME
+        dest = frameworks / dylib_name
         shutil.copy2(dylib, dest)
         os.chmod(dest, 0o755)
 

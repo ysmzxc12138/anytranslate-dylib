@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 编译 iOS 17+ 非越狱注入版 libAnyTranslate.dylib
+# 编译 iOS 17+ 非越狱注入版 太阳汉化.dylib
 # 用法: ./build.sh ["iPhone Developer: Your Name (TEAMID)"]
 set -euo pipefail
 cd "$(dirname "$0")"
 
 CERT="${1:-}"
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-OUT="libAnyTranslate.dylib"
+OUT="太阳汉化.dylib"
 
 echo "==> iOS SDK: $SDK"
 xcrun -sdk iphoneos clang \

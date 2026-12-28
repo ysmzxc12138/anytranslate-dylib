@@ -1,6 +1,7 @@
 #import "ATSettingsViewController.h"
 #import "ATCommon.h"
 #import "ATTranslator.h"
+#import "ATFloatingPanel.h"
 #import <objc/runtime.h>
 
 static UIWindow *sSettingsWindow = nil;
@@ -130,7 +131,7 @@ static UIWindow *sPreviousKeyWindow = nil;
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"AnyTranslate 设置";
+    self.title = @"太阳汉化 · 详细设置";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
                                                                                            target:self
                                                                                            action:@selector(doneTapped)];
@@ -165,6 +166,7 @@ static UIWindow *sPreviousKeyWindow = nil;
             [self row:@"启用插件" key:ATPrefEnabled type:@"switch"],
             @{@"title": @"翻译引擎", @"key": ATPrefEngine, @"type": @"picker", @"options": engineOptions},
             @{@"title": @"目标语言", @"key": ATPrefTargetLanguage, @"type": @"picker", @"options": langOptions},
+            [self row:@"显示悬浮球" key:ATPrefFloatingBall type:@"switch"],
             [self row:@"显示原文" key:ATPrefShowOriginal type:@"switch"],
             [self textRow:@"菜单按钮文字" key:ATPrefMenuTitle placeholder:@"翻译" secure:NO]
         ],
@@ -206,7 +208,7 @@ static UIWindow *sPreviousKeyWindow = nil;
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == self.sections.count - 1) {
-        return @"长按选中文本 → 点「翻译」；结果页可即时切换引擎。配置保存在当前 App 内，可用复制/导入迁移到其他已注入的 App。";
+        return @"点击悬浮球「汉」可展开面板切换引擎；长按选中文本 → 点「翻译」；结果页也可即时切换引擎。配置保存在当前 App 内，可用复制/导入迁移到其他已注入的 App。";
     }
     return nil;
 }
@@ -271,7 +273,11 @@ static UIWindow *sPreviousKeyWindow = nil;
 
 - (void)switchChanged:(UISwitch *)sw {
     NSString *key = objc_getAssociatedObject(sw, "ATKey");
-    if (key) [ATPrefs setBool:sw.on forKey:key];
+    if (!key) return;
+    [ATPrefs setBool:sw.on forKey:key];
+    if ([key isEqualToString:ATPrefFloatingBall]) {
+        [ATFloatingPanel syncVisibility];
+    }
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

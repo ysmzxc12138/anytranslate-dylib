@@ -1,4 +1,4 @@
-name: Build AnyTranslate dylib
+name: Build 太阳汉化 dylib
 
 on:
   workflow_dispatch:
@@ -22,19 +22,19 @@ jobs:
           xcodebuild -version
           echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
 
-      - name: Build libAnyTranslate.dylib
+      - name: Build 太阳汉化.dylib
         run: ./build.sh
 
       - name: Verify binary
         run: |
-          file libAnyTranslate.dylib
-          otool -L libAnyTranslate.dylib
-          lipo -info libAnyTranslate.dylib
+          file 太阳汉化.dylib
+          otool -L 太阳汉化.dylib
+          lipo -info 太阳汉化.dylib
 
       - name: Upload dylib artifact
         uses: actions/upload-artifact@v4
         with:
-          name: libAnyTranslate.dylib
-          path: libAnyTranslate.dylib
+          name: 太阳汉化.dylib
+          path: 太阳汉化.dylib
           if-no-files-found: error
           retention-days: 30

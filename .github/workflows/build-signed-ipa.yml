@@ -58,14 +58,14 @@ jobs:
         run: |
           python3 inject.py \
             --ipa "$RUNNER_TEMP/input.ipa" \
-            --dylib ./libAnyTranslate.dylib \
+            --dylib ./太阳汉化.dylib \
             --out "$RUNNER_TEMP/output.ipa" \
             --sign "$SIGN_IDENTITY"
 
       - name: Upload signed IPA
         uses: actions/upload-artifact@v4
         with:
-          name: AnyTranslate-injected-IPA
+          name: 太阳汉化-injected-IPA
           path: ${{ runner.temp }}/output.ipa
           if-no-files-found: error
           retention-days: 7
