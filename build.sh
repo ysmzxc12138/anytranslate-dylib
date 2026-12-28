@@ -20,6 +20,7 @@ xcrun -sdk iphoneos clang \
   -framework Network \
   -framework WebKit \
   -framework CoreGraphics \
+  -framework QuartzCore \
   -o "$OUT" \
   src/*.m
 
