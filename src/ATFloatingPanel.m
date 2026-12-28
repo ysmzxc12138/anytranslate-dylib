@@ -652,9 +652,9 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     [self syncBallVisibility];
     [self refreshEngineButtons];
     [self refreshLanguageButtons];
-    [self enableSwitch setOn:[ATPrefs boolForKey:ATPrefEnabled] animated:NO];
-    [self ballSwitch setOn:[ATPrefs boolForKey:ATPrefFloatingBall] animated:NO];
-    [self originalSwitch setOn:[ATPrefs boolForKey:ATPrefShowOriginal] animated:NO];
+    self.enableSwitch.on = [ATPrefs boolForKey:ATPrefEnabled];
+    self.ballSwitch.on = [ATPrefs boolForKey:ATPrefFloatingBall];
+    self.originalSwitch.on = [ATPrefs boolForKey:ATPrefShowOriginal];
 
     CGSize size = [self overlaySize];
     CGFloat width = MIN(360, size.width - 28);
