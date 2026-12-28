@@ -1,0 +1,71 @@
+name: Inject & Sign IPA (Optional)
+
+# 进阶：在云端直接完成「编译 dylib → 注入 IPA → 用证书重签 → 输出可安装 IPA」
+# 需先在仓库 Settings → Secrets and variables → Actions 配置：
+#   SIGN_P12_BASE64               : base64 编码的 .p12 证书
+#   SIGN_P12_PASSWORD             : p12 密码
+#   SIGN_MOBILEPROVISION_BASE64   : base64 编码的 .mobileprovision 描述文件
+# 生成方式: base64 -i cert.p12 | tr -d '\n' > p12.txt
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: '已解密 IPA 的 HTTPS 直链'
+        required: true
+        type: string
+
+jobs:
+  inject:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LIEF
+        run: python3 -m pip install --user lief
+
+      - name: Import signing identity
+        env:
+          P12_BASE64: ${{ secrets.SIGN_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.SIGN_P12_PASSWORD }}
+          PROV_BASE64: ${{ secrets.SIGN_MOBILEPROVISION_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$P12_BASE64" && test -n "$PROV_BASE64" && test -n "$P12_PASSWORD"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          echo "$PROV_BASE64" | base64 --decode > "$RUNNER_TEMP/sign.mobileprovision"
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "actionspwd" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "actionspwd" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/sign.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "actionspwd" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          UUID=$(plutil -extract UUID raw -o - "$RUNNER_TEMP/sign.mobileprovision")
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp "$RUNNER_TEMP/sign.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | head -n 1 | grep -oE '"[^"]+"' | head -n 1 | tr -d '"')
+          test -n "$IDENTITY"
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build dylib
+        run: ./build.sh
+
+      - name: Download IPA
+        run: curl -fL "${{ github.event.inputs.ipa_url }}" -o "$RUNNER_TEMP/input.ipa"
+
+      - name: Inject and sign IPA
+        run: |
+          python3 inject.py \
+            --ipa "$RUNNER_TEMP/input.ipa" \
+            --dylib ./libAnyTranslate.dylib \
+            --out "$RUNNER_TEMP/output.ipa" \
+            --sign "$SIGN_IDENTITY"
+
+      - name: Upload signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnyTranslate-injected-IPA
+          path: ${{ runner.temp }}/output.ipa
+          if-no-files-found: error
+          retention-days: 7

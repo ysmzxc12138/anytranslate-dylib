@@ -1,0 +1,40 @@
+name: Build AnyTranslate dylib
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'build.sh'
+      - '.github/workflows/build-dylib.yml'
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode info
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: Build libAnyTranslate.dylib
+        run: ./build.sh
+
+      - name: Verify binary
+        run: |
+          file libAnyTranslate.dylib
+          otool -L libAnyTranslate.dylib
+          lipo -info libAnyTranslate.dylib
+
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libAnyTranslate.dylib
+          path: libAnyTranslate.dylib
+          if-no-files-found: error
+          retention-days: 30
