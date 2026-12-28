@@ -96,33 +96,22 @@ static void ATClearCrashLog(void) {
     unlink(gCrashPath);
 }
 
-#pragma mark - 透明覆盖层：只放行悬浮球与面板，其余触摸穿透给宿主 App
+#pragma mark - 独立透明 Window：球常驻可见，非球/面板区域触摸穿透给宿主 App
 
-@interface ATOverlayView : UIView
+@interface ATOverlayWindow : UIWindow
 @property (nonatomic, weak) UIView *ballView;
 @property (nonatomic, weak) UIView *panelHost;
 @end
 
-@implementation ATOverlayView
+@implementation ATOverlayWindow
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     if (self.hidden || self.alpha <= 0.01 || !self.userInteractionEnabled) return nil;
-    UIView *panel = self.panelHost;
-    if (panel && !panel.hidden) {
-        CGPoint p = [self convertPoint:point toView:panel];
-        if ([panel pointInside:p withEvent:event]) {
-            return [panel hitTest:p withEvent:event];
-        }
-        return nil;
-    }
-    UIView *ball = self.ballView;
-    if (ball && !ball.hidden) {
-        CGPoint p = [self convertPoint:point toView:ball];
-        if ([ball pointInside:p withEvent:event]) {
-            return [ball hitTest:p withEvent:event];
-        }
-    }
-    return nil;
+    // 交给 UIKit 自己完成坐标转换与命中判定，避免手写 convertPoint 与系统手势处理不一致
+    UIView *hit = [super hitTest:point withEvent:event];
+    // 命中透明区域（window 自身）时返回 nil，UIApplication 会继续把事件分发给宿主窗口
+    if (!hit || hit == self) return nil;
+    return hit;
 }
 
 @end
@@ -130,7 +119,7 @@ static void ATClearCrashLog(void) {
 #pragma mark - 主控制器
 
 @interface ATFloatingPanel () <UIGestureRecognizerDelegate>
-@property (nonatomic, strong) ATOverlayView *overlay;
+@property (nonatomic, strong) ATOverlayWindow *overlay;
 @property (nonatomic, strong) UIView *ballView;
 @property (nonatomic, strong) UIView *panelHost;
 @property (nonatomic, strong) UIView *cardView;
@@ -175,10 +164,12 @@ static ATFloatingPanel *sPanel = nil;
                                              selector:@selector(onAppNotification:)
                                                  name:UIApplicationDidBecomeActiveNotification
                                                object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:panel
-                                             selector:@selector(onAppNotification:)
-                                                 name:UIWindowDidBecomeKeyNotification
-                                               object:nil];
+    if (@available(iOS 13.0, *)) {
+        [[NSNotificationCenter defaultCenter] addObserver:panel
+                                                 selector:@selector(onAppNotification:)
+                                                     name:UISceneDidActivateNotification
+                                                   object:nil];
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         [panel mountOverlay];
     });
@@ -203,21 +194,18 @@ static ATFloatingPanel *sPanel = nil;
     [self mountOverlay];
 }
 
-#pragma mark - 挂载到宿主 keyWindow（不新建 UIWindow）
+#pragma mark - 独立 Window 常驻显示
 
-- (UIWindow *)hostWindow {
+- (UIWindowScene *)activeScene {
     if (@available(iOS 13.0, *)) {
+        UIWindowScene *fallback = nil;
         for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
             if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            if (scene.activationState != UISceneActivationStateForegroundActive) continue;
-            UIWindowScene *ws = (UIWindowScene *)scene;
-            for (UIWindow *w in ws.windows) {
-                if (w.isKeyWindow && w != self.overlay) return w;
-            }
+            if (scene.activationState == UISceneActivationStateForegroundActive) return (UIWindowScene *)scene;
+            if (!fallback) fallback = (UIWindowScene *)scene;
         }
+        return fallback;
     }
-    UIWindow *key = [UIApplication sharedApplication].keyWindow;
-    if (key && key != self.overlay) return key;
     return nil;
 }
 
@@ -231,27 +219,28 @@ static ATFloatingPanel *sPanel = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ [self mountOverlay]; });
         return;
     }
-    UIWindow *host = [self hostWindow];
-    if (!host) return;
+    UIWindowScene *scene = [self activeScene];
+    // 已有同场景的 window 则只做布局刷新，保证球始终可见
+    if (self.overlay && (!scene || self.overlay.windowScene == scene)) {
+        [self layoutBall];
+        [self syncBallVisibility];
+        return;
+    }
     if (!self.built) {
         [self buildBall];
         [self buildPanel];
         self.built = YES;
     }
-    ATOverlayView *ov = self.overlay;
-    if (!ov) {
-        ov = [[ATOverlayView alloc] initWithFrame:host.bounds];
-        ov.backgroundColor = [UIColor clearColor];
-        ov.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        ov.ballView = self.ballView;
-        ov.panelHost = self.panelHost;
-        self.overlay = ov;
-    }
-    if (ov.superview != host) {
-        [host addSubview:ov];
-    }
-    [host bringSubviewToFront:ov];
-    ov.frame = host.bounds;
+    ATOverlayWindow *win = scene ? [[ATOverlayWindow alloc] initWithWindowScene:scene]
+                                 : [[ATOverlayWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    win.windowLevel = UIWindowLevelNormal + 100;
+    win.backgroundColor = [UIColor clearColor];
+    win.hidden = NO; // 不 makeKeyAndVisible，避免抢占宿主 keyWindow
+    win.ballView = self.ballView;
+    win.panelHost = self.panelHost;
+    [win addSubview:self.ballView];
+    [win addSubview:self.panelHost];
+    self.overlay = win;
     [self layoutBall];
     [self layoutPanel];
     [self syncBallVisibility];
@@ -418,7 +407,6 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 
 - (void)layoutPanel {
     CGSize size = [self overlaySize];
-    self.overlay.frame = CGRectMake(0, 0, size.width, size.height);
     self.panelHost.frame = CGRectMake(0, 0, size.width, size.height);
     CGFloat w = MIN(340, size.width - 24);
     CGFloat h = MIN(480, size.height - 100);
