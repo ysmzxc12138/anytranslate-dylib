@@ -154,6 +154,18 @@ static ATFloatingPanel *sPanel = nil;
 
 + (void)install {
     ATInstallCrashRecorder();
+    // 若上次发生过崩溃，启动时自动把崩溃堆栈复制到剪贴板（同一份日志只复制一次）
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSString *log = ATReadCrashLog();
+        if (log.length) {
+            NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+            if (![[ud stringForKey:@"ATCopiedCrashLog"] isEqualToString:log]) {
+                [[UIPasteboard generalPasteboard] setString:log];
+                [ud setObject:log forKey:@"ATCopiedCrashLog"];
+                [ud synchronize];
+            }
+        }
+    });
     ATFloatingPanel *panel = [self shared];
     [[NSNotificationCenter defaultCenter] addObserver:panel
                                              selector:@selector(onAppNotification:)
