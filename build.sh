@@ -21,6 +21,7 @@ xcrun -sdk iphoneos clang \
   -framework WebKit \
   -framework CoreGraphics \
   -framework QuartzCore \
+  -framework Vision \
   -o "$OUT" \
   src/*.m
 

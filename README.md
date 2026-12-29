@@ -7,7 +7,10 @@
 1. 启动时 dylib 的 constructor 执行 `ATInjector install`：**默认不安装任何 Method Swizzling**，只创建常驻悬浮球「🌞」与崩溃/运行日志器。所有新增类与 selector 均使用 `TYH` / `tyh_` 前缀，避免与其他插件类名或 Hook 撞名。
 2. 悬浮球与面板直接挂载在宿主 keyWindow 上（不新增 UIWindow、不覆写 `hitTest`、不 Swizzle），每秒自检并在宿主重建窗口时自动重新挂载。**打开 App 就能看到悬浮球，即表示 dylib 已成功加载**；点开即可切换引擎、目标语言、开关、**翻译剪贴板内容**、测试翻译和进入详细设置。
 3. **长按菜单 Hook 为可选增强**：在面板或详细设置中打开「长按菜单翻译」后才会安装 Swizzle（用 `tyh_` 前缀）；随时可关，关闭后 Swizzle 自动直通原实现。若同时装了其他会 Hook 菜单的修改插件，建议保持关闭，用「翻译剪贴板内容」即可正常翻译。
-4. 日志写入宿主 App `Documents/tyh_crash.log` 与 `Documents/tyh_trace.log`（同时备份 `/tmp/tyh_crash.log`）；发生崩溃后下次启动会自动把堆栈复制到剪贴板，也可在面板「查看 / 复制崩溃与运行日志」中查看。
+4. **游戏画面通用汉化**（默认关闭，按需开启）：
+   - **截屏 OCR**：游戏内截屏 → 点缩略图「复制」→ 插件用 Apple Vision 离线识别英文与坐标 → 用当前引擎翻译 → 在原位置叠中文浮层（触摸穿透，不挡操作）。适用于所有游戏引擎。
+   - **Unity 实时 Hook**：对 Unity IL2CPP 游戏，Hook `UnityEngine.UI.Text.set_text` / `TMPro.TMP_Text.set_text`，从译文缓存自动替换字符串，无需截屏；默认关闭，且游戏自带字体若不含中文字形会显示 □□□，此时请关闭并改用 OCR。
+5. 日志写入宿主 App `Documents/tyh_crash.log` 与 `Documents/tyh_trace.log`（同时备份 `/tmp/tyh_crash.log`）；发生崩溃后下次启动会自动把堆栈复制到剪贴板，也可在面板「查看 / 复制崩溃与运行日志」中查看。
 
 ## 支持范围（重要）
 
@@ -84,6 +87,10 @@ python3 inject.py \
    - 「查看 / 复制崩溃与运行日志」用于排查与其他插件的冲突
    - 「详细设置」可配置各引擎密钥、菜单文字、复制/导入配置
 3. 如需长按选词翻译：在面板打开「长按菜单翻译」，然后长按选中文本 → 点「翻译」弹出结果卡片，顶部也可即时换引擎
+4. **游戏画面汉化**：
+   - 通用做法：点「识别剪贴板截图」（或打开「截屏自动 OCR 汉化」开关）→ 在游戏里截屏并点缩略图「复制」→ 中文浮层自动叠加到原英文位置；点「清除 OCR 中文覆盖」恢复原画面
+   - Unity 游戏可选：打开「Unity 实时 Hook」开关，重启游戏后自动预热译文缓存；若中文显示为 □□□ 说明游戏字体缺中文字形，请关闭该开关改用 OCR
+   - 建议把引擎切到「Apple 离线翻译」，OCR / Unity 场景无需网络与密钥
 
 ## 翻译引擎
 
@@ -105,6 +112,9 @@ python3 inject.py \
 | 和其他修改插件一起装会闪退 | 保持「长按菜单翻译」关闭（默认即为关闭），用「翻译剪贴板内容」；若仍崩溃，下次启动会把 `tyh_crash.log` 堆栈自动复制到剪贴板，把堆栈发来即可精确定位 |
 | 翻译测试提示网络/HTTP 错误 | 检查所选引擎是否需要密钥、设备联网与 ATS 限制；Google 端点可在详细设置里替换 |
 | 悬浮球挡住界面 | 拖到屏幕边缘，或在面板里关闭「显示悬浮球」；关闭后可通过长按菜单「太阳汉化设置」重新打开 |
+| 游戏页面没有任何翻译 | 游戏文字是引擎画进画面的像素，不是系统文本控件；用「识别剪贴板截图」OCR 浮层，或 Unity 游戏开启「Unity 实时 Hook」 |
+| OCR 显示未识别到文字 | 确认复制的是截图而非文字；艺术字/描边字识别率会下降，可放大截图清晰度后重试 |
+| Unity Hook 开启后中文变 □□□ | 游戏自带字体不含中文字形；关闭「Unity 实时 Hook」，改用截屏 OCR |
 
 ## iOS 17+ 注意事项
 
@@ -120,6 +130,8 @@ python3 inject.py \
 src/ATSwizzle.m                   # dylib 入口（默认零 Swizzle）+ 可选菜单 Hook
 src/TYHFloatingPanel.m            # 悬浮球 + 展开面板（引擎切换/语言/开关/剪贴板翻译）
 src/TYHCrashLog.m                 # 崩溃堆栈与运行心跳日志（纯 ASCII 路径）
+src/TYHOCR.m                      # 通用截屏 OCR（Vision）+ 中文浮层覆盖
+src/TYHUnityHook.m                # Unity IL2CPP set_text 实时替换（可选）
 src/ATTextExtractor.m             # 选中文本提取（TextView / TextField / WKWebView）
 src/ATCommon.m                    # 偏好存储、语言映射、HTTP 客户端、配置导入导出
 src/ATTranslator.h / ATEngines.m  # 6 个翻译引擎实现与工厂

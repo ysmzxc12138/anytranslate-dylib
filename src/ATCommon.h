@@ -15,6 +15,8 @@ extern NSString * const ATPrefShowOriginal;     // BOOL，结果页显示原文
 extern NSString * const ATPrefMenuTitle;        // NSString，菜单项标题
 extern NSString * const ATPrefFloatingBall;     // BOOL，悬浮球显示开关
 extern NSString * const ATPrefMenuHook;         // BOOL，长按菜单 Hook（默认 NO，避免与其他插件冲突）
+extern NSString * const ATPrefOCRAuto;          // BOOL，剪贴板截图自动 OCR 汉化（默认 NO）
+extern NSString * const ATPrefUnityHook;        // BOOL，Unity IL2CPP 文本实时替换（默认 NO）
 extern NSString * const ATPrefBallX;            // NSNumber，悬浮球归一化 X
 extern NSString * const ATPrefBallY;            // NSNumber，悬浮球归一化 Y
 extern NSString * const ATPrefGoogleBaseURL;    // NSString，可自定义 Google 端点

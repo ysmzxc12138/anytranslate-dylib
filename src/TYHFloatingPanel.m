@@ -4,6 +4,8 @@
 #import "ATSettingsViewController.h"
 #import "ATSwizzle.h"
 #import "TYHCrashLog.h"
+#import "TYHOCR.h"
+#import "TYHUnityHook.h"
 #import <objc/runtime.h>
 
 static CGFloat const TYHBallSize = 52.0;
@@ -54,6 +56,21 @@ static TYHFloatingPanel *sPanel = nil;
                                                      name:UISceneDidActivateNotification
                                                    object:nil];
     }
+    [[NSNotificationCenter defaultCenter] addObserver:panel
+                                             selector:@selector(onOCRStatus:)
+                                                 name:TYHOCRStatusNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:panel
+                                             selector:@selector(onOCROverlayAttached:)
+                                                 name:TYHOCROverlayAttachedNotification
+                                               object:nil];
+    [TYHOCR install];
+    for (int delay = 1; delay <= 8; delay += 2) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [TYHUnityHook tryInstall];
+        });
+    }
     [panel mountOverlay];
     static NSTimer *sMaintainTimer = nil;
     if (!sMaintainTimer) {
@@ -80,6 +97,18 @@ static TYHFloatingPanel *sPanel = nil;
 
 - (void)onAppNotification:(NSNotification *)note {
     [self mountOverlay];
+    [TYHOCR retainOverlay];
+}
+
+- (void)onOCRStatus:(NSNotification *)note {
+    NSString *status = note.userInfo[@"status"];
+    if (status.length) self.statusLabel.text = status;
+}
+
+- (void)onOCROverlayAttached:(NSNotification *)note {
+    UIWindow *win = [self hostWindow];
+    if (win && self.panelVisible) [self attachView:self.panelHost toWindow:win];
+    if (win && [ATPrefs boolForKey:ATPrefFloatingBall]) [self attachView:self.ballView toWindow:win];
 }
 
 #pragma mark - 独立 Window 常驻显示
@@ -346,7 +375,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     status.font = [UIFont systemFontOfSize:11];
     status.textColor = [UIColor colorWithRed:0.9 green:0.4 blue:0.1 alpha:1.0];
     status.numberOfLines = 2;
-    status.text = @"默认不 Hook 其他插件，点「翻译剪贴板」即可使用";
+    status.text = @"游戏汉化：截屏 OCR 通用 / Unity 实时 Hook 可选";
     [header addSubview:status];
     self.statusLabel = status;
 
@@ -439,6 +468,8 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     NSArray *switches = @[@[@"启用翻译", ATPrefEnabled],
                           @[@"显示悬浮球", ATPrefFloatingBall],
                           @[@"结果页显示原文", ATPrefShowOriginal],
+                          @[@"截屏自动 OCR 汉化（通用）", ATPrefOCRAuto],
+                          @[@"Unity 实时 Hook（字体缺字会显示方框）", ATPrefUnityHook],
                           @[@"长按菜单翻译（可选，可能与其他插件冲突）", ATPrefMenuHook]];
     for (NSInteger i = 0; i < switches.count; i++) {
         UIView *row = [[UIView alloc] initWithFrame:CGRectMake(16, y, w - 32, 38)];
@@ -467,6 +498,10 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
         [scroll addSubview:[self rowButtonAtY:&y width:w title:@"复制上次译文"
                                      selected:NO tag:0 action:@selector(copyLastTranslation)]];
     }
+    [scroll addSubview:[self rowButtonAtY:&y width:w title:@"识别剪贴板截图（截屏后点复制）"
+                                 selected:NO tag:0 action:@selector(recognizeScreenshot)]];
+    [scroll addSubview:[self rowButtonAtY:&y width:w title:@"清除 OCR 中文覆盖"
+                                 selected:NO tag:0 action:@selector(clearOCROverlay)]];
     [scroll addSubview:[self rowButtonAtY:&y width:w title:@"测试翻译（Hello, 太阳汉化）"
                                  selected:NO tag:0 action:@selector(testTranslate)]];
     [scroll addSubview:[self rowButtonAtY:&y width:w title:@"详细设置（密钥 / 配置导入导出）"
@@ -481,8 +516,9 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 
 - (void)refreshHeader {
     NSString *lang = [self languageNameForCode:[ATPrefs targetLanguage]];
-    self.subTitleLabel.text = [NSString stringWithFormat:@"引擎：%@ · 目标：%@",
-                               ATDisplayNameForEngine([ATPrefs engine]), lang];
+    self.subTitleLabel.text = [NSString stringWithFormat:@"引擎：%@ · 目标：%@ · Unity:%@",
+                               ATDisplayNameForEngine([ATPrefs engine]), lang,
+                               [TYHUnityHook isInstalled] ? @"已启用" : @"未启用"];
 }
 
 - (NSString *)languageNameForCode:(NSString *)code {
@@ -546,7 +582,21 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     [ATPrefs setBool:sw.on forKey:key];
     if ([key isEqualToString:ATPrefFloatingBall]) [self syncBallVisibility];
     if ([key isEqualToString:ATPrefMenuHook]) [ATInjector setMenuHookEnabled:sw.on];
+    if ([key isEqualToString:ATPrefUnityHook] && sw.on) [TYHUnityHook tryInstall];
+    if ([key isEqualToString:ATPrefOCRAuto]) {
+        self.statusLabel.text = sw.on ? @"已开启：截屏后点「复制」即自动叠加中文" : @"已关闭截屏自动 OCR";
+    }
     [self refreshHeader];
+    [self renderRows];
+}
+
+- (void)recognizeScreenshot {
+    [self closePanel];
+    [TYHOCR recognizePasteboardImage];
+}
+
+- (void)clearOCROverlay {
+    [TYHOCR clearOverlay];
 }
 
 - (void)openDetailedSettings {
