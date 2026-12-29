@@ -18,10 +18,10 @@ static void (^gCaptureCompletion)(UIImage * _Nullable) = nil;
 
 #pragma mark - Metal: Hook MTLCommandBuffer.presentDrawable:
 
-typedef void (*TYHPresentDrawableImpl)(id self, SEL _cmd, id<MTLDrawable> drawable);
+typedef void (*TYHPresentDrawableImpl)(id self, SEL _cmd, id<CAMetalDrawable> drawable);
 static TYHPresentDrawableImpl gOrigPresentDrawable = NULL;
 
-static UIImage *TYHImageFromMetalDrawable(id<MTLDrawable> drawable) {
+static UIImage *TYHImageFromMetalDrawable(id<CAMetalDrawable> drawable) {
     if (!drawable) return nil;
     id<MTLTexture> tex = drawable.texture;
     if (!tex || !tex.device) return nil;
@@ -43,8 +43,10 @@ static UIImage *TYHImageFromMetalDrawable(id<MTLDrawable> drawable) {
         id<MTLTexture> readTex = [tex.device newTextureWithDescriptor:desc];
         if (!readTex) return nil;
 
-        id<MTLCommandBuffer> cb = [tex.device newCommandBuffer];
-        id<MTLBlitCommandEncoder> enc = [cb blitCommandEncoder];
+        // 通过 id 动态调用 Metal 协议方法，规避不同 SDK 版本协议声明差异
+        id device = (id)tex.device;
+        id cb = [device newCommandBuffer];
+        id enc = [cb blitCommandEncoder];
         if (!enc) return nil;
         [enc copyFromTexture:tex toTexture:readTex];
         [enc endEncoding];
@@ -53,11 +55,11 @@ static UIImage *TYHImageFromMetalDrawable(id<MTLDrawable> drawable) {
 
         NSUInteger bpr = w * 4;
         NSMutableData *buf = [NSMutableData dataWithLength:bpr * h];
-        [readTex getBytes:buf.mutableBytes
-              bytesPerRow:bpr
-                   region:MTLRegionMake2D(0, 0, w, h)
-                fromSlice:0
-              mipmapLevel:0];
+        [(id)readTex getBytes:buf.mutableBytes
+                 bytesPerRow:bpr
+                      region:MTLRegionMake2D(0, 0, w, h)
+                   fromSlice:0
+                 mipmapLevel:0];
 
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
         CGBitmapInfo info = isBGRA ? (kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst)
@@ -76,7 +78,7 @@ static UIImage *TYHImageFromMetalDrawable(id<MTLDrawable> drawable) {
     }
 }
 
-static void TYHHookedPresentDrawable(id self, SEL _cmd, id<MTLDrawable> drawable) {
+static void TYHHookedPresentDrawable(id self, SEL _cmd, id<CAMetalDrawable> drawable) {
     if (gCapturePending) {
         gCapturePending = NO;
         UIImage *img = TYHImageFromMetalDrawable(drawable);
@@ -103,7 +105,7 @@ static void TYHInstallMetalHook(void) {
             if (alt && orig != alt) {
                 method_exchangeImplementations(orig, alt);
                 gOrigPresentDrawable = (TYHPresentDrawableImpl)method_getImplementation(alt);
-                [TYHCrashLog trace:[NSString stringWithFormat:@"Metal capture hook installed: %@", class_getName(cls)]];
+                [TYHCrashLog trace:[NSString stringWithFormat:@"Metal capture hook installed: %s", class_getName(cls)]];
                 break;
             }
         }
