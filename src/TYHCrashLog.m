@@ -32,7 +32,13 @@ static void TYHSafeInt(int fd, int v) {
     if (v == 0) { TYHSafeWrite(fd, "0"); return; }
     if (v < 0) { TYHSafeWrite(fd, "-"); v = -v; }
     while (v > 0 && i < 14) { buf[i++] = (char)('0' + (v % 10)); v /= 10; }
-    while (i > 0) TYHSafeWrite(fd, &(buf[--i]), 1);
+    for (int j = 0; j < i / 2; j++) {
+        char t = buf[j];
+        buf[j] = buf[i - 1 - j];
+        buf[i - 1 - j] = t;
+    }
+    buf[i] = '\0';
+    TYHSafeWrite(fd, buf);
 }
 
 static void TYHWriteLine(const char *path, const char *prefix, const char *msg) {
