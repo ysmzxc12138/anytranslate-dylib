@@ -6,6 +6,7 @@
 #import "TYHCrashLog.h"
 #import "TYHOCR.h"
 #import "TYHUnityHook.h"
+#import "TYHScreenCapture.h"
 #import <objc/runtime.h>
 
 static CGFloat const TYHBallSize = 52.0;
@@ -243,9 +244,15 @@ static TYHFloatingPanel *sPanel = nil;
     emoji.backgroundColor = [UIColor clearColor];
     [ball addSubview:emoji];
 
+    // 单击：抓屏翻译 / 再单击还原；长按：打开设置面板
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(ballTapped)];
     tap.delegate = self;
     [ball addGestureRecognizer:tap];
+
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(ballLongPressed:)];
+    longPress.minimumPressDuration = 0.45;
+    longPress.delegate = self;
+    [ball addGestureRecognizer:longPress];
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(ballPanned:)];
     pan.delegate = self;
@@ -289,6 +296,25 @@ static TYHFloatingPanel *sPanel = nil;
 
 - (void)ballTapped {
     [TYHCrashLog trace:@"ball tapped"];
+    if ([TYHOCR hasOverlay]) {
+        [TYHOCR clearOverlay];
+        self.statusLabel.text = @"已恢复原始界面";
+        [TYHCrashLog trace:@"OCR overlay cleared by tap"];
+        return;
+    }
+    self.statusLabel.text = @"正在抓取画面并翻译…";
+    [TYHScreenCapture captureWithCompletion:^(UIImage * _Nullable image) {
+        if (image) {
+            [TYHOCR recognizeImage:image];
+        } else {
+            [TYHOCR recognizePasteboardImage];
+        }
+    }];
+}
+
+- (void)ballLongPressed:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    [TYHCrashLog trace:@"ball long pressed"];
     if (self.panelVisible) [self closePanel];
     else [self openPanel];
 }

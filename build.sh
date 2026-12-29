@@ -22,6 +22,8 @@ xcrun -sdk iphoneos clang \
   -framework CoreGraphics \
   -framework QuartzCore \
   -framework Vision \
+  -framework Metal \
+  -framework OpenGLES \
   -o "$OUT" \
   src/*.m
 

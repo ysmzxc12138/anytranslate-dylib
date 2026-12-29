@@ -148,12 +148,20 @@ static TYHOCR *sOCR = nil;
 }
 
 + (void)recognizePasteboardImage {
-    TYHOCR *ocr = sOCR;
-    if (ocr.busy) return;
     UIImage *image = [UIPasteboard generalPasteboard].image;
     if (!image || !image.CGImage) {
-        [ocr postStatus:@"剪贴板没有图片，请先截屏并点「复制」"];
+        [sOCR postStatus:@"剪贴板没有图片，可先截屏并点「复制」，或再点一次悬浮球重试"];
         [TYHCrashLog trace:@"OCR no image in pasteboard"];
+        return;
+    }
+    [self recognizeImage:image];
+}
+
++ (void)recognizeImage:(UIImage *)image {
+    TYHOCR *ocr = sOCR;
+    if (ocr.busy) return;
+    if (!image || !image.CGImage) {
+        [ocr postStatus:@"未能获取画面，请再点一次悬浮球"];
         return;
     }
     ocr.busy = YES;

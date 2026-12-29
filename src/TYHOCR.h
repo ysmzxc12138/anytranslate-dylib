@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface TYHOCR : NSObject
 + (void)install;
 + (void)recognizePasteboardImage;
++ (void)recognizeImage:(nullable UIImage *)image;
 + (void)clearOverlay;
 + (void)retainOverlay;
 + (BOOL)hasOverlay;
