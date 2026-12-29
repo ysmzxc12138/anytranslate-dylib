@@ -1,6 +1,7 @@
 #import "TYHScreenCapture.h"
 #import "TYHCrashLog.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <dlfcn.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -43,23 +44,21 @@ static UIImage *TYHImageFromMetalDrawable(id<CAMetalDrawable> drawable) {
         id<MTLTexture> readTex = [tex.device newTextureWithDescriptor:desc];
         if (!readTex) return nil;
 
-        // 通过 id 动态调用 Metal 协议方法，规避不同 SDK 版本协议声明差异
+        // 用 objc_msgSend 按 selector 调用，规避不同 Xcode SDK 的 Metal 协议声明差异
         id device = (id)tex.device;
-        id cb = [device newCommandBuffer];
-        id enc = [cb blitCommandEncoder];
+        id cb = ((id (*)(id, SEL))objc_msgSend)(device, NSSelectorFromString(@"newCommandBuffer"));
+        id enc = cb ? ((id (*)(id, SEL))objc_msgSend)(cb, NSSelectorFromString(@"blitCommandEncoder")) : nil;
         if (!enc) return nil;
-        [enc copyFromTexture:tex toTexture:readTex];
-        [enc endEncoding];
-        [cb commit];
-        [cb waitUntilCompleted];
+        ((void (*)(id, SEL, id, id))objc_msgSend)(enc, NSSelectorFromString(@"copyFromTexture:toTexture:"), tex, readTex);
+        ((void (*)(id, SEL))objc_msgSend)(enc, NSSelectorFromString(@"endEncoding"));
+        ((void (*)(id, SEL))objc_msgSend)(cb, NSSelectorFromString(@"commit"));
+        ((void (*)(id, SEL))objc_msgSend)(cb, NSSelectorFromString(@"waitUntilCompleted"));
 
         NSUInteger bpr = w * 4;
         NSMutableData *buf = [NSMutableData dataWithLength:bpr * h];
-        [(id)readTex getBytes:buf.mutableBytes
-                 bytesPerRow:bpr
-                      region:MTLRegionMake2D(0, 0, w, h)
-                   fromSlice:0
-                 mipmapLevel:0];
+        ((void (*)(id, SEL, void *, NSUInteger, MTLRegion, NSUInteger, NSUInteger))objc_msgSend)
+            ((id)readTex, NSSelectorFromString(@"getBytes:bytesPerRow:region:fromSlice:mipmapLevel:"),
+             buf.mutableBytes, bpr, MTLRegionMake2D(0, 0, w, h), 0, 0);
 
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
         CGBitmapInfo info = isBGRA ? (kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst)
