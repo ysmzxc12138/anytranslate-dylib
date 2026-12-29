@@ -1,4 +1,5 @@
 #import "TYHCrashLog.h"
+#import <UIKit/UIKit.h>
 #import <execinfo.h>
 #import <signal.h>
 #import <unistd.h>
