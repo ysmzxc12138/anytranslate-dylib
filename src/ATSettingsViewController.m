@@ -1,7 +1,8 @@
 #import "ATSettingsViewController.h"
 #import "ATCommon.h"
 #import "ATTranslator.h"
-#import "ATFloatingPanel.h"
+#import "TYHFloatingPanel.h"
+#import "ATSwizzle.h"
 #import <objc/runtime.h>
 
 static UIWindow *sSettingsWindow = nil;
@@ -168,6 +169,7 @@ static UIWindow *sPreviousKeyWindow = nil;
             @{@"title": @"目标语言", @"key": ATPrefTargetLanguage, @"type": @"picker", @"options": langOptions},
             [self row:@"显示悬浮球" key:ATPrefFloatingBall type:@"switch"],
             [self row:@"显示原文" key:ATPrefShowOriginal type:@"switch"],
+            [self row:@"长按菜单翻译（可选，兼容模式）" key:ATPrefMenuHook type:@"switch"],
             [self textRow:@"菜单按钮文字" key:ATPrefMenuTitle placeholder:@"翻译" secure:NO]
         ],
         @[
@@ -276,7 +278,10 @@ static UIWindow *sPreviousKeyWindow = nil;
     if (!key) return;
     [ATPrefs setBool:sw.on forKey:key];
     if ([key isEqualToString:ATPrefFloatingBall]) {
-        [ATFloatingPanel syncVisibility];
+        [TYHFloatingPanel syncVisibility];
+    }
+    if ([key isEqualToString:ATPrefMenuHook]) {
+        [ATInjector setMenuHookEnabled:sw.on];
     }
 }
 

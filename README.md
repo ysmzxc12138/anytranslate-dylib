@@ -4,11 +4,10 @@
 
 ## 它怎么运行
 
-1. 启动时 dylib 的 constructor 执行 `ATInjector install`，安装 Method Swizzling：
-   - Hook `UIMenuController.setMenuItems:` 与 `UIResponder.canPerformAction:withSender:`，往长按菜单追加「翻译」「太阳汉化设置」；
-   - Hook iOS 16+ 的 `UIEditMenuInteraction.editMenuForTextInRange:suggestedActions:`，覆盖 iOS 17/18 长按菜单主路径。
-2. 同时创建**常驻悬浮球「汉」**（独立透明 Window，除球与面板外触摸全部穿透给宿主 App）。**打开 App 就能看到悬浮球，即表示 dylib 已成功加载**；点开即可切换引擎、目标语言、开关、测试翻译和进入详细设置。
-3. 选中文本触发翻译时，用 `ATTextExtractor` 提取 `UITextView` / `UITextField` / `WKWebView` 选区，交给 `ATTranslateManager` 调用所选引擎，结果浮层顶部可即时换引擎。
+1. 启动时 dylib 的 constructor 执行 `ATInjector install`：**默认不安装任何 Method Swizzling**，只创建常驻悬浮球「🌞」与崩溃/运行日志器。所有新增类与 selector 均使用 `TYH` / `tyh_` 前缀，避免与其他插件类名或 Hook 撞名。
+2. 悬浮球使用独立透明 Window（除球与面板外触摸全部穿透给宿主 App）。**打开 App 就能看到悬浮球，即表示 dylib 已成功加载**；点开即可切换引擎、目标语言、开关、**翻译剪贴板内容**、测试翻译和进入详细设置。
+3. **长按菜单 Hook 为可选增强**：在面板或详细设置中打开「长按菜单翻译」后才会安装 Swizzle（用 `tyh_` 前缀）；随时可关，关闭后 Swizzle 自动直通原实现。若同时装了其他会 Hook 菜单的修改插件，建议保持关闭，用「翻译剪贴板内容」即可正常翻译。
+4. 日志写入宿主 App `Documents/tyh_crash.log` 与 `Documents/tyh_trace.log`（同时备份 `/tmp/tyh_crash.log`）；发生崩溃后下次启动会自动把堆栈复制到剪贴板，也可在面板「查看 / 复制崩溃与运行日志」中查看。
 
 ## 支持范围（重要）
 
@@ -76,13 +75,15 @@ python3 inject.py \
 
 #### 3. 使用
 
-1. 打开注入后的 App，右上角附近出现橙色「汉」悬浮球（可拖动、自动吸附边缘）
+1. 打开注入后的 App，右上角附近出现 🌞 emoji 悬浮球（可拖动、自动吸附边缘）
 2. **点悬浮球展开面板**：
    - 直接点选 6 个翻译引擎，即时切换并记住选择
-   - 选择目标语言、切换总开关 / 悬浮球 / 显示原文
-   - 用「翻译测试」验证当前引擎是否正常，失败会显示具体原因
+   - 选择目标语言、切换总开关 / 悬浮球 / 显示原文 / 长按菜单翻译（默认关）
+   - **复制任意文本 → 点「翻译剪贴板内容」**，无需 Hook 即可翻译，结果可一键复制
+   - 用「测试翻译」验证当前引擎是否正常，失败会显示具体原因
+   - 「查看 / 复制崩溃与运行日志」用于排查与其他插件的冲突
    - 「详细设置」可配置各引擎密钥、菜单文字、复制/导入配置
-3. 在任意输入框或网页长按选中文本 → 点「翻译」弹出结果卡片，顶部也可即时换引擎
+3. 如需长按选词翻译：在面板打开「长按菜单翻译」，然后长按选中文本 → 点「翻译」弹出结果卡片，顶部也可即时换引擎
 
 ## 翻译引擎
 
@@ -100,7 +101,8 @@ python3 inject.py \
 | 现象 | 原因与处理 |
 | --- | --- |
 | 打开 App 完全没有悬浮球 | dylib 未被加载：确认 IPA 已解密、已添加 `LC_LOAD_DYLIB`、dylib 与主 App 同证书/Team ID 重签、未违反 Library Validation |
-| 有悬浮球但长按菜单没有「翻译」 | 目标 App 使用自绘菜单或非原生文本控件；改用悬浮球面板里的「翻译测试」先验证引擎，或调整 Hook 点 |
+| 有悬浮球但长按菜单没有「翻译」 | 「长按菜单翻译」默认关闭（为保证与其他插件共存）；在面板打开该开关，或用「翻译剪贴板内容」直接翻译 |
+| 和其他修改插件一起装会闪退 | 保持「长按菜单翻译」关闭（默认即为关闭），用「翻译剪贴板内容」；若仍崩溃，下次启动会把 `tyh_crash.log` 堆栈自动复制到剪贴板，把堆栈发来即可精确定位 |
 | 翻译测试提示网络/HTTP 错误 | 检查所选引擎是否需要密钥、设备联网与 ATS 限制；Google 端点可在详细设置里替换 |
 | 悬浮球挡住界面 | 拖到屏幕边缘，或在面板里关闭「显示悬浮球」；关闭后可通过长按菜单「太阳汉化设置」重新打开 |
 
@@ -108,15 +110,16 @@ python3 inject.py \
 
 - **免费个人证书 7 天过期**，需用 AltStore 等工具自动续签，或改用企业证书；dylib 与主 App 必须用同一证书/Team ID 重签，否则启动会因 Library Validation 失败。
 - **只能注入已解密 IPA**：App Store 下载的加密 IPA 需先获得解密版本（如自己开发的 App 导出包、或已授权的解密包）。
-- **文本覆盖**：同时 Hook 旧版 `UIMenuController` 与 iOS 16+ 的 `UIEditMenuInteraction`（`editMenuForTextInRange:suggestedActions:`），覆盖原生 `UITextView` / `UITextField` / `WKWebView`；完全自绘长按菜单的 App 覆盖率因实现而异。
+- **文本覆盖**：可选 Hook 旧版 `UIMenuController` 与 iOS 16+ 的 `UIEditMenuInteraction`（`editMenuForTextInRange:suggestedActions:`），覆盖原生 `UITextView` / `UITextField` / `WKWebView`；默认关闭以保证与其他插件共存，可改用剪贴板翻译。
 - **设置入口**：非越狱无法写入系统「设置」，所有配置都在悬浮球面板与详细设置中，且按 App 独立保存（NSUserDefaults），用配置复制/导入可快速同步密钥。
 - **网络权限**：Google / DeepL / 有道 / 百度 / OpenAI 均需联网；若目标 App 限制了 ATS，可改用允许外链的服务或在设置里替换端点。
 
 ## 目录结构
 
 ```
-src/ATSwizzle.m                   # dylib 入口 + Method Swizzling 菜单注入
-src/ATFloatingPanel.m             # 悬浮球 + 展开面板（引擎切换/语言/开关/翻译测试）
+src/ATSwizzle.m                   # dylib 入口（默认零 Swizzle）+ 可选菜单 Hook
+src/TYHFloatingPanel.m            # 悬浮球 + 展开面板（引擎切换/语言/开关/剪贴板翻译）
+src/TYHCrashLog.m                 # 崩溃堆栈与运行心跳日志（纯 ASCII 路径）
 src/ATTextExtractor.m             # 选中文本提取（TextView / TextField / WKWebView）
 src/ATCommon.m                    # 偏好存储、语言映射、HTTP 客户端、配置导入导出
 src/ATTranslator.h / ATEngines.m  # 6 个翻译引擎实现与工厂

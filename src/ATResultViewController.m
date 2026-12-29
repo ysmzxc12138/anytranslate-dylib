@@ -1,7 +1,7 @@
 #import "ATResultViewController.h"
 #import "ATCommon.h"
 #import "ATTranslator.h"
-#import "ATFloatingPanel.h"
+#import "TYHFloatingPanel.h"
 #import <objc/runtime.h>
 
 static ATResultViewController *sCurrentResultVC = nil;
@@ -346,7 +346,7 @@ static ATResultViewController *sCurrentResultVC = nil;
 
 - (void)settingsTapped {
     [self dismissAnimated:NO];
-    [ATFloatingPanel showPanel];
+    [TYHFloatingPanel showPanel];
 }
 
 - (void)performTranslate {

@@ -3,89 +3,88 @@
 #import "ATTextExtractor.h"
 #import "ATResultViewController.h"
 #import "ATSettingsViewController.h"
-#import "ATFloatingPanel.h"
+#import "TYHFloatingPanel.h"
+#import "TYHCrashLog.h"
 #import <objc/runtime.h>
 #import <WebKit/WKWebView.h>
 
-static SEL ATTranslateAction(void) {
+// 所有新增 selector 统一 tyh_ 前缀，避免与其他插件的 Method Swizzling 撞名
+static SEL TYHTranslateAction(void) {
     static SEL sel = NULL;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ sel = @selector(at_translateSelectedText:); });
+    dispatch_once(&once, ^{ sel = @selector(tyh_translateSelectedText:); });
     return sel;
 }
 
-static SEL ATSettingsAction(void) {
+static SEL TYHSettingsAction(void) {
     static SEL sel = NULL;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ sel = @selector(at_openTranslateSettings:); });
+    dispatch_once(&once, ^{ sel = @selector(tyh_openTranslateSettings:); });
     return sel;
 }
 
-static UIMenuItem *ATBuildMenuItem(NSString *title, SEL action) {
+static UIMenuItem *TYHBuildMenuItem(NSString *title, SEL action) {
     return [[UIMenuItem alloc] initWithTitle:title action:action];
 }
 
-// iOS 16+ 的 UIEditMenuInteraction 与 UIMenuController 可能同时触发，用时间戳去重
 static NSTimeInterval sLastEditMenuTime = 0;
 
-static BOOL ATIsTextResponder(UIResponder *responder) {
+static BOOL TYHIsTextResponder(UIResponder *responder) {
     return [responder isKindOfClass:[UITextView class]]
         || [responder isKindOfClass:[UITextField class]]
         || [responder isKindOfClass:[WKWebView class]];
 }
 
-#pragma mark - UIMenuController 注入菜单项
+#pragma mark - UIMenuController（可选）
 
-@interface UIMenuController (ATInject)
-- (void)at_setMenuItems:(NSArray *)items;
+@interface UIMenuController (TYHInject)
+- (void)tyh_setMenuItems:(NSArray *)items;
 @end
 
-@implementation UIMenuController (ATInject)
+@implementation UIMenuController (TYHInject)
 
-- (void)at_setMenuItems:(NSArray *)items {
+- (void)tyh_setMenuItems:(NSArray *)items {
     // 交换后本方法指向原始 setMenuItems:
-    NSTimeInterval sinceEditMenu = [[NSDate date] timeIntervalSince1970] - sLastEditMenuTime;
-    if ([ATPrefs enabled] && items.count && sinceEditMenu > 1.0) {
-        SEL tAction = ATTranslateAction();
-        SEL sAction = ATSettingsAction();
-        NSMutableArray *merged = [NSMutableArray arrayWithCapacity:items.count + 2];
-        for (UIMenuItem *item in items) {
-            if (![item isKindOfClass:[UIMenuItem class]] || (item.action != tAction && item.action != sAction)) {
-                [merged addObject:item];
-            }
+    if (![ATInjector menuHookEnabled] || ![ATPrefs enabled] || !items.count ||
+        ([[NSDate date] timeIntervalSince1970] - sLastEditMenuTime) <= 1.0) {
+        [self tyh_setMenuItems:items];
+        return;
+    }
+    SEL tAction = TYHTranslateAction();
+    SEL sAction = TYHSettingsAction();
+    NSMutableArray *merged = [NSMutableArray arrayWithCapacity:items.count + 2];
+    for (UIMenuItem *item in items) {
+        if (![item isKindOfClass:[UIMenuItem class]] || (item.action != tAction && item.action != sAction)) {
+            [merged addObject:item];
         }
-        [merged addObject:ATBuildMenuItem([ATPrefs menuTitle], tAction)];
-        [merged addObject:ATBuildMenuItem(@"太阳汉化设置", sAction)];
-        [self at_setMenuItems:merged];
-    } else {
-        [self at_setMenuItems:items];
     }
+    [merged addObject:TYHBuildMenuItem([ATPrefs menuTitle], tAction)];
+    [merged addObject:TYHBuildMenuItem(@"太阳汉化设置", sAction)];
+    [self tyh_setMenuItems:merged];
 }
 
 @end
 
-#pragma mark - UIResponder 响应自定义 action
+#pragma mark - UIResponder（可选）
 
-@interface UIResponder (ATInject)
-- (BOOL)at_canPerformAction:(SEL)action withSender:(id)sender;
-- (void)at_translateSelectedText:(id)sender;
-- (void)at_openTranslateSettings:(id)sender;
+@interface UIResponder (TYHInject)
+- (BOOL)tyh_canPerformAction:(SEL)action withSender:(id)sender;
+- (void)tyh_translateSelectedText:(id)sender;
+- (void)tyh_openTranslateSettings:(id)sender;
 @end
 
-@implementation UIResponder (ATInject)
+@implementation UIResponder (TYHInject)
 
-- (BOOL)at_canPerformAction:(SEL)action withSender:(id)sender {
+- (BOOL)tyh_canPerformAction:(SEL)action withSender:(id)sender {
     // 交换后本方法指向原始 canPerformAction:withSender:
-    if (action == ATTranslateAction()) {
-        return [ATTextExtractor canTranslateResponder:self];
+    if ([ATInjector menuHookEnabled] && [ATPrefs enabled]) {
+        if (action == TYHTranslateAction()) return [ATTextExtractor canTranslateResponder:self];
+        if (action == TYHSettingsAction()) return TYHIsTextResponder(self);
     }
-    if (action == ATSettingsAction()) {
-        return [ATPrefs enabled] && ATIsTextResponder(self);
-    }
-    return [self at_canPerformAction:action withSender:sender];
+    return [self tyh_canPerformAction:action withSender:sender];
 }
 
-- (void)at_translateSelectedText:(id)sender {
+- (void)tyh_translateSelectedText:(id)sender {
     [ATTextExtractor extractTextFromResponder:self completion:^(NSString * _Nullable text) {
         if (text.length) {
             [[[ATResultViewController alloc] initWithSourceText:text] show];
@@ -93,31 +92,31 @@ static BOOL ATIsTextResponder(UIResponder *responder) {
     }];
 }
 
-- (void)at_openTranslateSettings:(id)sender {
-    [ATFloatingPanel showPanel];
+- (void)tyh_openTranslateSettings:(id)sender {
+    [TYHFloatingPanel showPanel];
 }
 
 @end
 
-#pragma mark - iOS 16+ UIEditMenuInteraction 路径
+#pragma mark - iOS 16+ UIEditMenuInteraction（可选）
 
-@interface UIResponder (ATEditMenu)
-- (UIMenu *)at_editMenuForTextInRange:(NSRange)range suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0));
+@interface UIResponder (TYHEditMenu)
+- (UIMenu *)tyh_editMenuForTextInRange:(NSRange)range suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0));
 @end
 
-@implementation UIResponder (ATEditMenu)
+@implementation UIResponder (TYHEditMenu)
 
-- (UIMenu *)at_editMenuForTextInRange:(NSRange)range suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0)) {
+- (UIMenu *)tyh_editMenuForTextInRange:(NSRange)range suggestedActions:(NSArray<UIMenuElement *> *)suggestedActions API_AVAILABLE(ios(16.0)) {
     // 交换后本方法指向原始 editMenuForTextInRange:suggestedActions:
-    UIMenu *menu = [self at_editMenuForTextInRange:range suggestedActions:suggestedActions];
-    if (![ATPrefs enabled] || range.length == 0 || !ATIsTextResponder(self)) return menu;
+    UIMenu *menu = [self tyh_editMenuForTextInRange:range suggestedActions:suggestedActions];
+    if (![ATInjector menuHookEnabled] || ![ATPrefs enabled] || range.length == 0 || !TYHIsTextResponder(self)) return menu;
 
     sLastEditMenuTime = [[NSDate date] timeIntervalSince1970];
     __weak typeof(self) weakSelf = self;
     UIAction *translateAction = [UIAction actionWithTitle:[ATPrefs menuTitle]
                                                     image:nil
-                                               identifier:@"com.anytranslate.translate"
-                                                  handler:^(__kindof UIAction * _Nonnull action) {
+                                               identifier:@"com.tyh.translate"
+                                                 handler:^(__kindof UIAction * _Nonnull action) {
         [ATTextExtractor extractTextFromResponder:weakSelf completion:^(NSString * _Nullable text) {
             if (text.length) {
                 [[[ATResultViewController alloc] initWithSourceText:text] show];
@@ -126,9 +125,9 @@ static BOOL ATIsTextResponder(UIResponder *responder) {
     }];
     UIAction *settingsAction = [UIAction actionWithTitle:@"太阳汉化设置"
                                                    image:nil
-                                              identifier:@"com.anytranslate.settings"
+                                              identifier:@"com.tyh.settings"
                                                  handler:^(__kindof UIAction * _Nonnull action) {
-        [ATFloatingPanel showPanel];
+        [TYHFloatingPanel showPanel];
     }];
 
     NSMutableArray *children = [NSMutableArray arrayWithArray:menu.children ?: @[]];
@@ -143,9 +142,9 @@ static BOOL ATIsTextResponder(UIResponder *responder) {
 
 @end
 
-static void ATSwizzleEditMenu(Class cls) {
+static void TYHSwizzleEditMenu(Class cls) {
     SEL orig = @selector(editMenuForTextInRange:suggestedActions:);
-    SEL alt = @selector(at_editMenuForTextInRange:suggestedActions:);
+    SEL alt = @selector(tyh_editMenuForTextInRange:suggestedActions:);
     if (!class_getInstanceMethod(cls, orig)) return;
     Method altImpl = class_getInstanceMethod([UIResponder class], alt);
     if (!altImpl) return;
@@ -157,49 +156,64 @@ static void ATSwizzleEditMenu(Class cls) {
     }
 }
 
-#pragma mark - 安装
+static void TYHInstallMenuHooksOnce(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        @try {
+            Method setItemsOrig = class_getInstanceMethod([UIMenuController class], @selector(setMenuItems:));
+            Method setItemsAlt  = class_getInstanceMethod([UIMenuController class], @selector(tyh_setMenuItems:));
+            if (setItemsOrig && setItemsAlt) method_exchangeImplementations(setItemsOrig, setItemsAlt);
+
+            Method canPerformOrig = class_getInstanceMethod([UIResponder class], @selector(canPerformAction:withSender:));
+            Method canPerformAlt  = class_getInstanceMethod([UIResponder class], @selector(tyh_canPerformAction:withSender:));
+            if (canPerformOrig && canPerformAlt) method_exchangeImplementations(canPerformOrig, canPerformAlt);
+
+            if (@available(iOS 16.0, *)) {
+                TYHSwizzleEditMenu([UIResponder class]);
+                for (Class cls in @[[UITextView class], [UITextField class], [WKWebView class]]) {
+                    TYHSwizzleEditMenu(cls);
+                }
+            }
+            [TYHCrashLog trace:@"menu hooks installed (opt-in)"];
+        } @catch (NSException *e) {
+            [TYHCrashLog trace:[NSString stringWithFormat:@"menu hook install failed: %@", e.reason]];
+        }
+    });
+}
+
+#pragma mark - 安装入口
 
 @implementation ATInjector
 
++ (BOOL)menuHookEnabled {
+    return [ATPrefs boolForKey:ATPrefMenuHook];
+}
+
++ (void)setMenuHookEnabled:(BOOL)enabled {
+    [ATPrefs setBool:enabled forKey:ATPrefMenuHook];
+    if (enabled) {
+        [TYHCrashLog trace:@"menu hook enabled"];
+        TYHInstallMenuHooksOnce();
+    } else {
+        [TYHCrashLog trace:@"menu hook disabled"];
+    }
+}
+
 + (void)install {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        Method setItemsOrig = class_getInstanceMethod([UIMenuController class], @selector(setMenuItems:));
-        Method setItemsAlt  = class_getInstanceMethod([UIMenuController class], @selector(at_setMenuItems:));
-        if (setItemsOrig && setItemsAlt) {
-            method_exchangeImplementations(setItemsOrig, setItemsAlt);
-        }
-
-        Method canPerformOrig = class_getInstanceMethod([UIResponder class], @selector(canPerformAction:withSender:));
-        Method canPerformAlt  = class_getInstanceMethod([UIResponder class], @selector(at_canPerformAction:withSender:));
-        if (canPerformOrig && canPerformAlt) {
-            method_exchangeImplementations(canPerformOrig, canPerformAlt);
-        }
-
-        // iOS 16+ 新版编辑菜单路径（iOS 17/18 上的主要长按菜单机制）
-        if (@available(iOS 16.0, *)) {
-            ATSwizzleEditMenu([UIResponder class]);
-            for (Class cls in @[[UITextView class], [UITextField class], [WKWebView class]]) {
-                ATSwizzleEditMenu(cls);
-            }
-        }
-
-        // 预置菜单项（部分 App 首次显示菜单时不会主动调用 setMenuItems:）
-        UIMenuController *menu = [UIMenuController sharedMenuController];
-        if ([ATPrefs enabled]) {
-            NSMutableArray *items = [NSMutableArray arrayWithArray:menu.menuItems ?: @[]];
-            [items addObject:ATBuildMenuItem([ATPrefs menuTitle], ATTranslateAction())];
-            [items addObject:ATBuildMenuItem(@"太阳汉化设置", ATSettingsAction())];
-            menu.menuItems = items;
-        }
-        [ATFloatingPanel install];
-        NSLog(@"[太阳汉化] injected for iOS 17+, engine = %@", ATDisplayNameForEngine([ATPrefs engine]));
+    // 默认不安装任何 Method Swizzling，也不提前触碰 UIMenuController，避免与其他插件冲突
+    [TYHCrashLog install];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [TYHFloatingPanel install];
+        if ([self menuHookEnabled]) TYHInstallMenuHooksOnce();
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [TYHFloatingPanel install];
     });
 }
 
 @end
 
-__attribute__((constructor)) static void ATDylibConstructor(void) {
+__attribute__((constructor)) static void TYHDylibConstructor(void) {
     @autoreleasepool {
         [ATInjector install];
     }

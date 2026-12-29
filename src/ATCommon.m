@@ -7,6 +7,7 @@ NSString * const ATPrefTargetLanguage   = @"targetLanguage";
 NSString * const ATPrefShowOriginal     = @"showOriginal";
 NSString * const ATPrefMenuTitle        = @"menuTitle";
 NSString * const ATPrefFloatingBall     = @"floatingBallVisible";
+NSString * const ATPrefMenuHook         = @"menuHookEnabled";
 NSString * const ATPrefBallX            = @"floatingBallX";
 NSString * const ATPrefBallY            = @"floatingBallY";
 NSString * const ATPrefGoogleBaseURL    = @"googleBaseURL";
@@ -174,7 +175,7 @@ NSString *ATLanguageCodeForEngine(NSString *internalCode, NSString *engine) {
 
 + (NSArray<NSString *> *)configKeys {
     return @[ATPrefEnabled, ATPrefEngine, ATPrefTargetLanguage, ATPrefShowOriginal, ATPrefMenuTitle,
-             ATPrefFloatingBall, ATPrefBallX, ATPrefBallY,
+             ATPrefFloatingBall, ATPrefMenuHook, ATPrefBallX, ATPrefBallY,
              ATPrefGoogleBaseURL, ATPrefDeepLKey, ATPrefDeepLPro,
              ATPrefYoudaoAppKey, ATPrefYoudaoSecret,
              ATPrefBaiduAppID, ATPrefBaiduSecret,
