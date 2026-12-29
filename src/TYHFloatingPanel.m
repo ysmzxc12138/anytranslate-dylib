@@ -9,32 +9,16 @@
 static CGFloat const TYHBallSize = 52.0;
 static CGFloat const TYHBallMargin = 12.0;
 
-#pragma mark - 独立透明 Window：非球/面板区域触摸穿透给宿主 App
-
-@interface TYHOverlayWindow : UIWindow
-@property (nonatomic, weak) UIView *ballView;
-@property (nonatomic, weak) UIView *panelHost;
-@end
-
-@implementation TYHOverlayWindow
-
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    if (self.hidden || self.alpha <= 0.01 || !self.userInteractionEnabled) return nil;
-    // 交给 UIKit 自己做命中判定，避免手写坐标转换与系统手势处理不一致
-    UIView *hit = [super hitTest:point withEvent:event];
-    if (!hit || hit == self) return nil;
-    return hit;
-}
-
-@end
-
 #pragma mark - 主控制器
+// 不创建独立 UIWindow、不覆写 hitTest、不 Swizzle 任何系统方法：
+// 直接把球和面板挂到宿主 keyWindow 上，最大程度避免与其他修改插件冲突
 
 @interface TYHFloatingPanel () <UIGestureRecognizerDelegate>
-@property (nonatomic, strong) TYHOverlayWindow *overlay;
+@property (nonatomic, weak) UIWindow *hostWindow;
 @property (nonatomic, strong) UIView *ballView;
 @property (nonatomic, strong) UIView *panelHost;
 @property (nonatomic, strong) UIView *cardView;
+@property (nonatomic, strong) UIView *headerView;
 @property (nonatomic, strong) UILabel *subTitleLabel;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIScrollView *scrollView;
@@ -71,6 +55,15 @@ static TYHFloatingPanel *sPanel = nil;
                                                    object:nil];
     }
     [panel mountOverlay];
+    static NSTimer *sMaintainTimer = nil;
+    if (!sMaintainTimer) {
+        sMaintainTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                          target:panel
+                                                        selector:@selector(maintainViews)
+                                                        userInfo:nil
+                                                         repeats:YES];
+        [[NSRunLoop mainRunLoop] addTimer:sMaintainTimer forMode:NSRunLoopCommonModes];
+    }
 }
 
 + (void)showPanel {
@@ -91,22 +84,51 @@ static TYHFloatingPanel *sPanel = nil;
 
 #pragma mark - 独立 Window 常驻显示
 
-- (UIWindowScene *)activeScene {
+- (UIWindow *)hostWindow {
+    UIApplication *app = [UIApplication sharedApplication];
     if (@available(iOS 13.0, *)) {
-        UIWindowScene *fallback = nil;
-        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        UIWindowScene *activeScene = nil;
+        for (UIScene *scene in app.connectedScenes) {
             if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-            if (scene.activationState == UISceneActivationStateForegroundActive) return (UIWindowScene *)scene;
-            if (!fallback) fallback = (UIWindowScene *)scene;
+            if (scene.activationState == UISceneActivationStateForegroundActive) {
+                activeScene = (UIWindowScene *)scene;
+                break;
+            }
         }
-        return fallback;
+        if (activeScene) {
+            for (UIWindow *w in activeScene.windows) {
+                if (w.isKeyWindow && !w.hidden && w.bounds.size.width > 0) return w;
+            }
+            for (UIWindow *w in activeScene.windows) {
+                if (!w.hidden && w.bounds.size.width > 0) return w;
+            }
+        }
     }
-    return nil;
+    for (UIWindow *w in app.windows) {
+        if (w.isKeyWindow && !w.hidden && w.bounds.size.width > 0) return w;
+    }
+    for (UIWindow *w in app.windows) {
+        if (!w.hidden && w.bounds.size.width > 0) return w;
+    }
+    return app.windows.firstObject;
 }
 
 - (CGSize)overlaySize {
-    if (self.overlay && self.overlay.bounds.size.width > 0) return self.overlay.bounds.size;
+    UIWindow *win = self.hostWindow;
+    if (win && win.bounds.size.width > 0) return win.bounds.size;
     return [UIScreen mainScreen].bounds.size;
+}
+
+- (void)attachView:(UIView *)view toWindow:(UIWindow *)win {
+    if (!view || !win) return;
+    @try {
+        if (view.superview != win) {
+            [win addSubview:view];
+        }
+        [win bringSubviewToFront:view];
+    } @catch (NSException *e) {
+        [TYHCrashLog trace:[NSString stringWithFormat:@"attach failed: %@", e.reason]];
+    }
 }
 
 - (void)mountOverlay {
@@ -114,31 +136,63 @@ static TYHFloatingPanel *sPanel = nil;
         dispatch_async(dispatch_get_main_queue(), ^{ [self mountOverlay]; });
         return;
     }
-    UIWindowScene *scene = [self activeScene];
-    if (self.overlay && (!scene || self.overlay.windowScene == scene)) {
+    @try {
+        if (!self.built) {
+            [self buildBall];
+            [self buildPanel];
+            self.built = YES;
+            [TYHCrashLog trace:@"views built"];
+        }
+        UIWindow *win = [self hostWindow];
+        if (!win) {
+            [TYHCrashLog trace:@"no host window"];
+            return;
+        }
+        self.hostWindow = win;
+        if ([ATPrefs boolForKey:ATPrefFloatingBall]) {
+            [self attachView:self.ballView toWindow:win];
+        } else if (self.ballView.superview) {
+            [self.ballView removeFromSuperview];
+        }
+        if (self.panelVisible) {
+            [self attachView:self.panelHost toWindow:win];
+        }
         [self layoutBall];
+        [self layoutPanel];
         [self syncBallVisibility];
-        return;
+        [TYHCrashLog trace:@"host window attached"];
+    } @catch (NSException *e) {
+        [TYHCrashLog trace:[NSString stringWithFormat:@"mountOverlay exception: %@", e.reason]];
     }
-    if (!self.built) {
-        [self buildBall];
-        [self buildPanel];
-        self.built = YES;
+}
+
+// 宿主可能切换/重建 keyWindow，或被其他插件把视图移走，每秒自检恢复
+- (void)maintainViews {
+    if (![NSThread isMainThread]) return;
+    @try {
+    UIWindow *win = [self hostWindow];
+    if (!win) return;
+    BOOL showBall = [ATPrefs boolForKey:ATPrefFloatingBall];
+    if (showBall && (self.ballView.superview != win || self.ballView.hidden)) {
+        self.ballView.hidden = NO;
+        [self attachView:self.ballView toWindow:win];
+        [self layoutBall];
+        [TYHCrashLog trace:@"ball reattached"];
+    } else if (!showBall && self.ballView.superview) {
+        [self.ballView removeFromSuperview];
     }
-    TYHOverlayWindow *win = scene ? [[TYHOverlayWindow alloc] initWithWindowScene:scene]
-                                  : [[TYHOverlayWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    win.windowLevel = UIWindowLevelNormal + 100;
-    win.backgroundColor = [UIColor clearColor];
-    win.hidden = NO; // 不 makeKeyAndVisible，避免抢占宿主 keyWindow
-    win.ballView = self.ballView;
-    win.panelHost = self.panelHost;
-    [win addSubview:self.ballView];
-    [win addSubview:self.panelHost];
-    self.overlay = win;
-    [self layoutBall];
-    [self layoutPanel];
-    [self syncBallVisibility];
-    [TYHCrashLog trace:@"overlay window ready"];
+    if (self.panelVisible) {
+        if (self.panelHost.superview != win) {
+            [self attachView:self.panelHost toWindow:win];
+            [self layoutPanel];
+            [TYHCrashLog trace:@"panel reattached"];
+        } else {
+            [win bringSubviewToFront:self.panelHost];
+        }
+    }
+    } @catch (NSException *e) {
+        [TYHCrashLog trace:[NSString stringWithFormat:@"maintainViews exception: %@", e.reason]];
+    }
 }
 
 #pragma mark - 悬浮球（🌞 emoji）
@@ -174,8 +228,12 @@ static TYHFloatingPanel *sPanel = nil;
 - (void)syncBallVisibility {
     BOOL show = [ATPrefs boolForKey:ATPrefFloatingBall];
     self.ballView.hidden = !show;
-    self.overlay.ballView = self.ballView;
-    if (!show && self.panelVisible) [self closePanel];
+    if (show) {
+        [self attachView:self.ballView toWindow:[self hostWindow]];
+    } else {
+        [self.ballView removeFromSuperview];
+        if (self.panelVisible) [self closePanel];
+    }
 }
 
 - (void)layoutBall {
@@ -208,14 +266,14 @@ static TYHFloatingPanel *sPanel = nil;
 
 - (void)ballPanned:(UIPanGestureRecognizer *)pan {
     CGSize size = [self overlaySize];
-    CGPoint delta = [pan translationInView:self.overlay];
+    CGPoint delta = [pan translationInView:self.ballView.superview];
     CGRect f = self.ballView.frame;
     CGFloat maxX = MAX(TYHBallMargin, size.width - TYHBallSize - TYHBallMargin);
     CGFloat maxY = MAX(60, size.height - TYHBallSize - 90);
     f.origin.x = MIN(MAX(f.origin.x + delta.x, TYHBallMargin), maxX);
     f.origin.y = MIN(MAX(f.origin.y + delta.y, 60), maxY);
     self.ballView.frame = f;
-    [pan setTranslation:CGPointZero inView:self.overlay];
+    [pan setTranslation:CGPointZero inView:self.ballView.superview];
 
     if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
         BOOL left = f.origin.x + TYHBallSize / 2 < size.width / 2;
@@ -232,6 +290,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
     if (gestureRecognizer == self.backdropTap) {
+        if (!self.cardView) return YES;
         CGPoint p = [gestureRecognizer locationInView:self.panelHost];
         return !CGRectContainsPoint(self.cardView.frame, p);
     }
@@ -262,6 +321,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 84)];
     header.backgroundColor = [UIColor secondarySystemBackgroundColor];
     [card addSubview:header];
+    self.headerView = header;
 
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 8, w - 60, 26)];
     title.text = @"🌞 太阳汉化";
@@ -297,7 +357,6 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     self.scrollView = scroll;
 
     self.panelHost = host;
-    self.overlay.panelHost = host;
 }
 
 - (void)layoutPanel {
@@ -308,8 +367,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
     self.cardView.frame = CGRectMake((size.width - w) / 2, (size.height - h) / 2, w, h);
     self.subTitleLabel.frame = CGRectMake(16, 36, w - 32, 16);
     self.statusLabel.frame = CGRectMake(16, 54, w - 32, 26);
-    UIView *header = self.cardView.subviews.firstObject;
-    header.frame = CGRectMake(0, 0, w, 84);
+    self.headerView.frame = CGRectMake(0, 0, w, 84);
     self.scrollView.frame = CGRectMake(0, 84, w, h - 84);
     [self renderRows];
 }
@@ -438,18 +496,26 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
 
 - (void)openPanel {
     [TYHCrashLog trace:@"openPanel begin"];
-    [self mountOverlay];
-    [self syncBallVisibility];
-    [self refreshHeader];
-    self.panelHost.hidden = NO;
-    self.panelVisible = YES;
-    [self layoutPanel];
-    [TYHCrashLog trace:@"openPanel done"];
+    @try {
+        [self mountOverlay];
+        [TYHCrashLog trace:@"openPanel mounted"];
+        [self syncBallVisibility];
+        [self refreshHeader];
+        [self layoutPanel];
+        [TYHCrashLog trace:@"openPanel laid out"];
+        self.panelVisible = YES;
+        self.panelHost.hidden = NO;
+        [self attachView:self.panelHost toWindow:[self hostWindow]];
+        [TYHCrashLog trace:@"openPanel done"];
+    } @catch (NSException *e) {
+        [TYHCrashLog trace:[NSString stringWithFormat:@"openPanel exception: %@", e.reason]];
+    }
 }
 
 - (void)closePanel {
     self.panelVisible = NO;
     self.panelHost.hidden = YES;
+    [self.panelHost removeFromSuperview];
 }
 
 - (void)backdropTapped {
