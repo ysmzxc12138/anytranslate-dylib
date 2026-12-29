@@ -11,7 +11,11 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-13, macos-15, macos-latest]
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,7 +38,7 @@ jobs:
       - name: Upload dylib artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 太阳汉化.dylib
+          name: 太阳汉化.dylib-${{ matrix.runner }}
           path: 太阳汉化.dylib
           if-no-files-found: error
           retention-days: 30
